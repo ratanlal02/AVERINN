@@ -73,9 +73,8 @@ class Gurobi(Solver, ABC):
         status: bool = self.satisfy()
         # Initialize a dictionary for a satisfying instance
         dictSatInstance: Dict[int, Dict[int, DataType.RealType]] = dict()
-        # Only extract a solution when the model actually has one; writing model.sol
-        # (or reading .x / ObjVal) on a non-OPTIMAL status raises a Gurobi error.
-        if status == True and self.__model__.Status == GRB.OPTIMAL:
+        # A solve that stops early can still provide a feasible instance.
+        if status and self.__model__.SolCount > 0:
             # write satisfiable instance into a file
             self.__model__.write('./model.sol')
             # retrieve solution and store in a dictionary
@@ -130,6 +129,7 @@ class Gurobi(Solver, ABC):
         :param varMap: dictionary between gurobi variables
         :type varMap: Dict[Var, Var]
         :return: (objSet -> Set)
+        :raises RuntimeError: if Gurobi cannot establish feasibility or an endpoint
         """
         # get dictionary of output variables
         dictOutputVars: Dict[int, Var] = self.__dictVarsX__[max(self.__dictVarsX__.keys())]
@@ -139,6 +139,10 @@ class Gurobi(Solver, ABC):
             arrayHigh: npt.ArrayLike = np.array([1.0 for i in range(len(dictOutputVars))], dtype=np.float64)
             objSet: Set = Box(arrayLow, arrayHigh)
             return objSet
+        if self.__model__.SolCount == 0:
+            raise RuntimeError(
+                f"Could not establish feasibility for output range (Gurobi status {self.__model__.Status})"
+            )
         # disabled log in optimize function
         self.__model__.setParam('OutputFlag', 0)
         # declare low and high array
@@ -164,8 +168,9 @@ class Gurobi(Solver, ABC):
                 # variable is unbounded above: upper bound is +inf
                 arrayHigh[idName - 1] = np.inf
             else:
-                # INFEASIBLE / INF_OR_UNBD / other: no valid upper bound
-                arrayHigh[idName - 1] = np.inf
+                raise RuntimeError(
+                    f"Could not determine upper bound for output {idName} (Gurobi status {self.__model__.Status})"
+                )
             # For lower bound of an output variable
             self.__model__.reset()
             self.__model__.setObjective(dictOutputVars[idName])
@@ -178,6 +183,8 @@ class Gurobi(Solver, ABC):
                 # variable is unbounded below: lower bound is -inf
                 arrayLow[idName - 1] = -np.inf
             else:
-                arrayLow[idName - 1] = -np.inf
+                raise RuntimeError(
+                    f"Could not determine lower bound for output {idName} (Gurobi status {self.__model__.Status})"
+                )
         objSet: Set = Box(arrayLow, arrayHigh)
         return objSet
