@@ -158,11 +158,18 @@ class Gurobi(Solver, ABC):
             # ill-conditioned models, leaving no solution to write to model.sol.
             self.__model__.reset()
             self.__model__.setObjective(dictOutputVars[idName])
+            # For upper bound of an output variable
             self.__model__.ModelSense = GRB.MAXIMIZE
+            #print("Checking feasibility for Maximum start")
             self.__model__.optimize()
+            #print("Checking feasibility for Maximum stop")
+            #print(self.__model__.Status)
             self.__model__.write('./model.lp')
             if self.__model__.Status == GRB.OPTIMAL:
                 self.__model__.write('./model.sol')
+                #self.__model__.computeIIS()
+                #print("Print unsatisfiable constraints")
+                #self.__model__.write("./model.ilp")
                 arrayHigh[idName - 1] = self.__extractOptValue__()
             elif self.__model__.Status == GRB.UNBOUNDED:
                 # variable is unbounded above: upper bound is +inf
@@ -175,7 +182,9 @@ class Gurobi(Solver, ABC):
             self.__model__.reset()
             self.__model__.setObjective(dictOutputVars[idName])
             self.__model__.ModelSense = GRB.MINIMIZE
+            #print("Checking feasibility for Minimum start")
             self.__model__.optimize()
+            #print("Checking feasibility for Minimum stop")
             if self.__model__.Status == GRB.OPTIMAL:
                 self.__model__.write('./model.sol')
                 arrayLow[idName - 1] = self.__extractOptValue__()
