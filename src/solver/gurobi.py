@@ -52,9 +52,7 @@ class Gurobi(Solver, ABC):
         #self.__model__.write('./model.lp')
         #print("Checking satisfy start")
         self.__model__.optimize()
-        #print("Checking satisfy stop")
         # check the feasibility status
-
         if self.__model__.Status == GRB.INFEASIBLE:
             # print(self.__model__.Status)
             self.__model__.write('./model.lp')
@@ -75,7 +73,9 @@ class Gurobi(Solver, ABC):
         status: bool = self.satisfy()
         # Initialize a dictionary for a satisfying instance
         dictSatInstance: Dict[int, Dict[int, DataType.RealType]] = dict()
-        if status == True:
+        # Only extract a solution when the model actually has one; writing model.sol
+        # (or reading .x / ObjVal) on a non-OPTIMAL status raises a Gurobi error.
+        if status == True and self.__model__.Status == GRB.OPTIMAL:
             # write satisfiable instance into a file
             self.__model__.write('./model.sol')
             # retrieve solution and store in a dictionary
@@ -146,25 +146,38 @@ class Gurobi(Solver, ABC):
         arrayHigh: npt.ArrayLike = np.array([0.0 for idName in dictOutputVars.keys()], dtype=np.float64)
         # set objective function for each variable
         for idName in dictOutputVars.keys():
-            self.__model__.setObjective(dictOutputVars[idName])
             # For upper bound of an output variable
+            # reset() discards any stale solution/basis left by the previous optimize()
+            # (notably satisfy()'s constant-objective solve, whose presolve removes the
+            # whole model and leaves a degenerate basis). Without this the next optimize()
+            # warm-starts from that corrupted basis and can falsely report UNBOUNDED on
+            # ill-conditioned models, leaving no solution to write to model.sol.
+            self.__model__.reset()
+            self.__model__.setObjective(dictOutputVars[idName])
             self.__model__.ModelSense = GRB.MAXIMIZE
-            #print("Checking feasibility for Maximum start")
             self.__model__.optimize()
-            #print("Checking feasibility for Maximum stop")
-            #print(self.__model__.Status)
             self.__model__.write('./model.lp')
-            self.__model__.write('./model.sol')
-            #self.__model__.computeIIS()
-            #print("Print unsatisfiable constraints")
-            #self.__model__.write("./model.ilp")
-            arrayHigh[idName - 1] = self.__extractOptValue__()
+            if self.__model__.Status == GRB.OPTIMAL:
+                self.__model__.write('./model.sol')
+                arrayHigh[idName - 1] = self.__extractOptValue__()
+            elif self.__model__.Status == GRB.UNBOUNDED:
+                # variable is unbounded above: upper bound is +inf
+                arrayHigh[idName - 1] = np.inf
+            else:
+                # INFEASIBLE / INF_OR_UNBD / other: no valid upper bound
+                arrayHigh[idName - 1] = np.inf
             # For lower bound of an output variable
+            self.__model__.reset()
+            self.__model__.setObjective(dictOutputVars[idName])
             self.__model__.ModelSense = GRB.MINIMIZE
-            #print("Checking feasibility for Minimum start")
             self.__model__.optimize()
-            #print("Checking feasibility for Minimum stop")
-            self.__model__.write('./model.sol')
-            arrayLow[idName - 1] = self.__extractOptValue__()
+            if self.__model__.Status == GRB.OPTIMAL:
+                self.__model__.write('./model.sol')
+                arrayLow[idName - 1] = self.__extractOptValue__()
+            elif self.__model__.Status == GRB.UNBOUNDED:
+                # variable is unbounded below: lower bound is -inf
+                arrayLow[idName - 1] = -np.inf
+            else:
+                arrayLow[idName - 1] = -np.inf
         objSet: Set = Box(arrayLow, arrayHigh)
         return objSet

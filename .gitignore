@@ -1,3 +1,5 @@
+.venv
+temp.txt
 model.sol
 model.lp
 model.ilp
