@@ -1,5 +1,7 @@
 model.sol
 model.lp
+model.ilp
 data.csv
 log.txt
 log.txt
+__pycache__/
